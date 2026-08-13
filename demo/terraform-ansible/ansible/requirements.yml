@@ -1,0 +1,5 @@
+# TODO: catat collection non-built-in yang dipakai site.yml.
+---
+collections:
+  - name: community.docker
+    version: ">=4.0.0,<6.0.0"

@@ -1,0 +1,7 @@
+# Salin menjadi terraform.tfvars, lalu ganti CIDR dengan public IPv4 milikmu.
+# Jangan simpan private key atau credential AWS di sini.
+
+aws_region         = "us-east-1"
+instance_type      = "t3.micro"
+ssh_allowed_cidr   = "203.0.113.10/32"
+ssh_public_key_path = ".local/ssh/terraform-ansible.pub"

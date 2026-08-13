@@ -1,0 +1,17 @@
+# TODO: tentukan versi Terraform dan AWS provider.
+# TODO: konfigurasikan provider AWS untuk region latihan.
+
+terraform {
+  required_version = ">= 1.10.0"
+
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 6.0"
+    }
+  }
+}
+
+provider "aws" {
+  region = var.aws_region
+}

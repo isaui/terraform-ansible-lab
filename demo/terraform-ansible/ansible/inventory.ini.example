@@ -1,0 +1,2 @@
+# TODO: buat satu group untuk kedua Docker host.
+# TODO: isi alamat host dari output Terraform setelah apply.

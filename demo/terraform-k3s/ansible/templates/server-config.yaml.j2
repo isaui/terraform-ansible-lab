@@ -1,0 +1,15 @@
+# TODO: lengkapi konfigurasi server k3s.
+# Target minimal:
+# node-name: nama inventory server
+# node-ip: private_ip server
+# advertise-address: private_ip server
+# write-kubeconfig-mode: permission aman untuk lab
+# disable: komponen opsional yang memang sengaja tidak dipakai
+
+node-name: "{{ inventory_hostname }}"
+node-ip: "{{ private_ip }}"
+advertise-address: "{{ private_ip }}"
+write-kubeconfig-mode: "0600"
+disable:
+  - traefik
+  - servicelb

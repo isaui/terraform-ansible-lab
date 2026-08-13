@@ -1,0 +1,13 @@
+# TODO: lengkapi konfigurasi agent k3s.
+# Target minimal:
+# server: URL private server dari k3s_server_url
+# token: fact dari host server
+# node-name: inventory_hostname
+# node-ip: private_ip agent
+#
+# File tujuan harus hanya dapat dibaca root karena mengandung join token.
+
+server: "{{ k3s_server_url }}"
+token: "{{ hostvars[k3s_server_host].k3s_join_token }}"
+node-name: "{{ inventory_hostname }}"
+node-ip: "{{ private_ip }}"

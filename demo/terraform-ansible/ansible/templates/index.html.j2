@@ -1,0 +1,15 @@
+<!-- TODO: buat halaman yang membedakan identitas kedua managed host. -->
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Terraform, Ansible, and Docker Demo</title>
+  </head>
+  <body>
+    <h1>Terraform, Ansible, and Docker</h1>
+    <p>Inventory host: <strong>{{ inventory_hostname }}</strong></p>
+    <p>Operating system host: <strong>{{ ansible_hostname }}</strong></p>
+    <p>Configured idempotently by Ansible.</p>
+  </body>
+</html>

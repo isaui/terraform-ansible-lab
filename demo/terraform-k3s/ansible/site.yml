@@ -1,0 +1,240 @@
+---
+# Target akhir playbook ini terdiri dari empat play yang berurutan.
+# Jangan memasang Docker: k3s membawa containerd sendiri.
+
+- name: Prepare all k3s nodes
+  hosts: k3s_cluster
+  become: true
+  gather_facts: true
+
+  tasks:
+    # TODO: pasang package minimum (curl dan ca-certificates) secara idempotent.
+    - name: install packages required by the k3s installer
+      ansible.builtin.apt:
+        name:
+        - curl
+        - ca-certificates
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+    # TODO: set hostname unik sesuai inventory_hostname.
+    - name: Set a unique hostname
+      ansible.builtin.hostname:
+        name: "{{ inventory_hostname }}"
+    - name: Ensure the K3s installer directory exists
+      ansible.builtin.file:
+        path: "{{ k3s_install_script_path | dirname }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    # TODO: unduh https://get.k3s.io ke k3s_install_script_path dengan mode 0755.
+    - name: Download the official K3s installer
+      ansible.builtin.get_url:
+        url: https://get.k3s.io
+        dest: "{{ k3s_install_script_path }}"
+        owner: root
+        group: root
+        mode: "0755"
+- name: Initialize the k3s server
+  hosts: k3s_server
+  become: true
+  gather_facts: true
+
+  tasks:
+    # TODO: buat /etc/rancher/k3s dengan permission yang sesuai.
+    - name: Create the k3s configuration directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+    # TODO: render templates/server-config.yaml.j2 ke
+    - name: Render the k3s server configuration
+      ansible.builtin.template:
+        src: templates/server-config.yaml.j2
+        dest: /etc/rancher/k3s/config.yaml
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Restart k3s
+    - name: Install the k3s server
+      ansible.builtin.command:
+        cmd: "{{ k3s_install_script_path }}"
+        creates: /etc/systemd/system/k3s.service
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+        INSTALL_K3S_EXEC: server
+    - name: Wait for the Kubernetes API
+      ansible.builtin.wait_for:
+        host: "{{ private_ip }}"
+        port: 6443
+        state: started
+        timeout: 120
+    - name: Read the k3s node token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token_raw
+      no_log: true
+
+    - name: Store the decoded join token as a host fact
+      ansible.builtin.set_fact:
+        k3s_join_token: "{{ k3s_token_raw.content | b64decode | trim }}"
+      no_log: true
+  handlers:
+  - name: Restart k3s
+    ansible.builtin.service:
+      name: k3s
+      state: restarted
+    # /etc/rancher/k3s/config.yaml dan notify handler restart k3s.
+    # TODO: jalankan installer sebagai server, pin INSTALL_K3S_VERSION, dan
+    # gunakan creates=/etc/systemd/system/k3s.service agar run kedua tidak
+    # menginstal ulang.
+    # TODO: tunggu TCP 6443 pada private_ip server.
+    # TODO: baca /var/lib/rancher/k3s/server/node-token dengan slurp.
+    # TODO: simpan hasil decode+trim sebagai fact k3s_join_token dengan no_log.
+
+- name: Join k3s agents
+  hosts: k3s_agents
+  become: true
+  gather_facts: true
+
+  vars:
+    # Server group harus berisi tepat satu host pada lab ini.
+    k3s_server_host: "{{ groups['k3s_server'][0] }}"
+    k3s_server_url: "https://{{ hostvars[k3s_server_host].private_ip }}:6443"
+
+  tasks:
+    # TODO: assert jumlah server tepat satu dan token tersedia.
+    - name: Validate the k3s server and join token exists
+      ansible.builtin.assert:
+        that:
+          - groups["k3s_server"] | length == 1
+          - hostvars[k3s_server_host].k3s_join_token is defined
+        fail_msg: The lab requires exactly one k3s server with a join token
+      no_log: true
+    
+    - name: Create the k3s configuration directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+    - name: Render the k3s agent configuration
+      ansible.builtin.template:
+        src: templates/agent-config.yaml.j2
+        dest: /etc/rancher/k3s/config.yaml
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Restart k3s-agent
+      no_log: true
+
+    - name: Install the k3s agent
+      ansible.builtin.command:
+        cmd: "{{ k3s_install_script_path }}"
+        creates: /etc/systemd/system/k3s-agent.service
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+        INSTALL_K3S_EXEC: agent
+
+    - name: Ensure the k3s agent service is running
+      ansible.builtin.service:
+        name: k3s-agent
+        state: started
+        enabled: true
+  
+    # TODO: buat /etc/rancher/k3s dengan permission yang sesuai.
+    # TODO: render templates/agent-config.yaml.j2 dengan no_log agar token tidak
+    # tampil pada output; notify handler restart k3s-agent.
+    # TODO: jalankan installer sebagai agent, pin INSTALL_K3S_VERSION, dan
+    # gunakan creates=/etc/systemd/system/k3s-agent.service.
+    # TODO: pastikan service k3s-agent aktif dan enabled.
+
+  handlers:
+    # TODO: handler restart service k3s-agent.
+    - name: Restart k3s-agent
+      ansible.builtin.service:
+        name: k3s-agent
+        state: restarted
+
+- name: Verify the cluster and deploy the demo workload
+  hosts: k3s_server
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Wait until all three k3s nodes are registered
+      ansible.builtin.command:
+        cmd: k3s kubectl get nodes -o name
+      register: k3s_registered_nodes
+      changed_when: false
+      until: k3s_registered_nodes.stdout_lines | length == 3
+      retries: 24
+      delay: 5
+    - name: Wait until every k3s node is Ready
+      ansible.builtin.command:
+        cmd: k3s kubectl wait --for=condition=Ready nodes --all --timeout=120s
+      changed_when: false
+    - name: Create the Kubernetes lab directory
+      ansible.builtin.file:
+        path: /opt/k3s-lab
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+    - name: Copy the Nginx manifest
+      ansible.builtin.copy:
+        src: files/nginx-demo.yaml
+        dest: /opt/k3s-lab/nginx-demo.yaml
+        owner: root
+        group: root
+        mode: "0644"
+    - name: Apply the Nginx manifest
+      ansible.builtin.command:
+        cmd: k3s kubectl apply -f /opt/k3s-lab/nginx-demo.yaml
+      register: nginx_apply
+      changed_when: >-
+        'created' in nginx_apply.stdout or
+        'configured' in nginx_apply.stdout
+    - name: Wait for the Nginx rollout
+      ansible.builtin.command:
+        cmd: k3s kubectl rollout status deployment/nginx-demo --timeout=120s
+      changed_when: false
+    - name: Verify the NodePort locally
+      ansible.builtin.uri:
+        url: http://127.0.0.1:30080/
+        status_code: 200
+      register: nginx_health
+      until: nginx_health.status == 200
+      retries: 10
+      delay: 3
+      changed_when: false
+    - name: Get the k3s nodes
+      ansible.builtin.command:
+        cmd: k3s kubectl get nodes -o wide
+      register: k3s_nodes
+      changed_when: false
+    - name: Show the k3s nodes
+      ansible.builtin.debug:
+        var: k3s_nodes.stdout_lines
+    - name: Get the Nginx pods and their assigned nodes
+      ansible.builtin.command:
+        cmd: k3s kubectl get pods -o wide
+      register: nginx_pods
+      changed_when: false
+    - name: Show the Nginx pod placement
+      ansible.builtin.debug:
+        var: nginx_pods.stdout_lines
+    # TODO: tunggu sampai ketiga node berstatus Ready. Gunakan command kubectl
+    # yang hanya membaca state dan tandai changed_when: false.
+    # TODO: copy files/nginx-demo.yaml ke server.
+    # TODO: apply manifest secara idempotent; changed hanya jika output kubectl
+    # berisi created atau configured.
+    # TODO: tunggu rollout deployment selesai.
+    # TODO: verifikasi http://127.0.0.1:30080 menghasilkan HTTP 200.
+    # TODO: tampilkan hasil `k3s kubectl get nodes -o wide` dan daftar pod.
+
+  
